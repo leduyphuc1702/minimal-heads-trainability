@@ -1,0 +1,15 @@
+exact4_2 H=H*=2 init=0.1 lr=0.001 float32 d=8 steps=20000: 0/16  24s
+exact4_2 H=H*=2 init=0.25 lr=0.001 float32 d=8 steps=20000: 0/16  23s
+exact4_2 H=H*=2 init=0.5 lr=0.0003 float32 d=8 steps=20000: 4/16  21s
+exact4_2 H=H*=2 init=0.25 lr=0.001 float64 d=8 steps=20000: 0/16  23s
+exact4_2 H=H*=2 init=0.25 lr=0.001 float32 d=32 steps=20000: 1/16  51s
+parity4 H=H*=4 init=0.1 lr=0.001 float32 d=10 steps=20000: 0/16  34s
+parity4 H=H*=4 init=0.25 lr=0.001 float32 d=10 steps=20000: 2/16  39s
+parity4 H=H*=4 init=0.5 lr=0.0003 float32 d=10 steps=20000: 6/16  36s
+parity4 H=H*=4 init=0.25 lr=0.001 float64 d=10 steps=20000: 2/16  39s
+parity4 H=H*=4 init=0.25 lr=0.001 float32 d=40 steps=20000: 0/16  99s
+exact6_3 H=H*=2 init=0.1 lr=0.001 float32 d=10 steps=20000: 0/16  58s
+exact6_3 H=H*=2 init=0.25 lr=0.001 float32 d=10 steps=20000: 2/16  53s
+exact6_3 H=H*=2 init=0.5 lr=0.0003 float32 d=10 steps=20000: 8/16  54s
+exact6_3 H=H*=2 init=0.25 lr=0.001 float64 d=10 steps=20000: 2/16  63s
+exact6_3 H=H*=2 init=0.25 lr=0.001 float32 d=40 steps=20000: 3/16  113s

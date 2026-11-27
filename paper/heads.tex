@@ -1,0 +1,311 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\Hs}{H^{*}}
+\newcommand{\asym}{\operatorname{asym}}
+
+\title{Minimal is rare: does gradient descent find the provably\\ minimal number of attention heads?}
+\author{Le Duy Phuc\\ \small Independent researcher \quad \texttt{leduyphuc1702@gmail.com}}
+\date{November 2026}
+
+\emergencystretch=2em
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Recent work determined exactly how many attention heads a one-layer, attention-only softmax transformer needs
+to compute a symmetric Boolean function: the head complexity $\Hs(f)$ equals the number of times $f$ changes value
+between consecutive Hamming weights. These results describe what the architecture can represent, not what
+training finds. We use them as ground truth and ask how often full-batch Adam, trained on the complete truth table,
+reaches an exact solution with a given head budget $H$. Over all symmetric functions on $n=4,5,6$ bits (and the
+$\Hs\in\{2,3\}$ functions on $n=7$), with 32 seeds per setting, the exact-fit rate at $H=\Hs$ falls from $33\%$
+($n=4$) to $7\%$ ($n=7$), and stays below $80\%$ even at $H=3\Hs$. Learning rate, longer training, float64 and a
+wider model do not close the gap. Greedy head pruning from $3\Hs$ heads reaches $\Hs$ no more often than training at
+$\Hs$ from scratch. The proved minimum is also a poor predictor of which functions are hard. A simple statistic,
+the net offset of the transition points from $n/2$, predicts difficulty much better; we found it on $n=6$ and then
+confirmed four pre-registered predictions on fresh data ($n=5$ and $n=7$), e.g.\ Spearman $\rho=-0.86$ and $-0.88$
+among the $\Hs=2$ functions. Two further pre-registered tests reject a simple explanation: capping the attention
+logits makes almost every function trainable, but only because it enlarges the model class; a cap released during
+training leaves the success rate of the original model unchanged at $H=\Hs$ ($13.8\%$ vs.\ $13.3\%$).
+\end{abstract}
+
+\section{Introduction}
+How many attention heads does a transformer need for a task, and does training use that many? Interpretability
+work often observes computations distributed over several heads and asks whether the distribution is forced by
+the architecture or is an accident of training~\cite{VDRS26}. For a stylised model the first half of the question
+now has exact answers. In a one-layer, attention-only softmax transformer reading the input through a query token,
+Hsu and Xu~\cite{HX26} (without positional embeddings) and Viswanathan et al.~\cite{VDRS26} (with them) showed that
+the minimal number of heads $\Hs(f)$ that computes a symmetric Boolean function $f$ exactly equals the number of
+value changes of $f$ across Hamming weights; Rajaraman, Sundaram and Tesfaye~\cite{RST26} independently showed that $k$ heads compute $k$-bit parity but
+not $(k+1)$-bit parity. Viswanathan et al.\ describe their result as a setting for studying expressivity ``without
+modeling training dynamics''.
+
+This note supplies the training side. Because $\Hs$ is known exactly, we can measure how far gradient descent is
+from the architectural optimum, without relying on a heuristic estimate of the minimal size. We ask three
+practical questions:
+\begin{enumerate}
+\item With exactly $\Hs$ heads, how often does standard training find an exact solution, and how much
+over-provisioning is needed?
+\item Does training with many heads and then pruning recover the minimum?
+\item Which functions are hard, and is $\Hs$ itself the right measure of difficulty?
+\end{enumerate}
+Similar questions have been studied for two-layer networks with a known minimal teacher width, where spurious
+minima at the minimal width and their removal by mild over-parameterisation are well documented~\cite{SS18,MSGB23,SMvMGB26}.
+To our knowledge they have not been studied for attention heads against an exact ground truth.
+
+\paragraph{Findings.} (i) Exact solutions at $H=\Hs$ are rare and become rarer with $n$
+(Table~\ref{tab:main}, Figure~\ref{fig:fit}). (ii) Pruning does not help (Table~\ref{tab:prune}). (iii) Difficulty is
+governed by where the transitions of $f$ lie, not by how many there are (Section~\ref{sec:asym}); this was
+confirmed by a pre-registered test. (iv) Off-centre solutions use larger attention-logit ranges, but bounding
+the logits during training does not help the original model; we report two pre-registered predictions that failed
+(Section~\ref{sec:mech}).
+
+\section{Setup}
+\paragraph{Model.} We use the model of~\cite{VDRS26}. An input $x\in\{0,1\}^n$ is followed by a query token ``$=$''.
+Token embeddings $e_0,e_1,e_=\in\mathbb{R}^d$ and positional embeddings $p_1,\dots,p_{n+1}$ give
+$u_j=e_{x_j}+p_j$ and $u_{=}=e_{=}+p_{n+1}$. Each head $h$ has $W_Q^h,W_K^h,W_V^h\in\mathbb{R}^{d_h\times d}$
+and $W_O^h\in\mathbb{R}^{d\times d_h}$ and attends from the query token to all $n+1$ positions:
+\[
+r = u_{=} + \sum_{h=1}^{H} W_O^h \sum_{j=1}^{n+1} \operatorname{softmax}_j\!\big(\langle W_Q^h u_{=},\, W_K^h u_j\rangle\big)\, W_V^h u_j ,
+\qquad \hat f(x)=\mathbf{1}[\langle w,r\rangle-\tau>0].
+\]
+All parameters are trained. We use $d=d_h=\max(4,n+H+2)$.
+
+\paragraph{Ground truth.} For symmetric $f$ write $f(x)=g(|x|)$ with $g:\{0,\dots,n\}\to\{0,1\}$. Then
+$\Hs(f)=\#\{k: g(k)\neq g(k+1)\}$~\cite{HX26,VDRS26}. We take all non-constant symmetric functions up to
+complement ($g(0)=0$), since $f$ and $1-f$ differ only in the sign of the readout: 15, 31 and 63 functions for
+$n=4,5,6$, and for $n=7$ the 56 functions with $\Hs\in\{2,3\}$.
+
+\paragraph{Training and success.} Full-batch Adam on all $2^n$ inputs with binary cross-entropy, learning rate
+$10^{-3}$, $10^4$ steps, entries initialised $\mathcal{N}(0,(0.5)^2/\text{fan-in})$, float32. A seed
+\emph{succeeds} if $\hat f=f$ on every input. We report, for $H\in\{\Hs,1.5\Hs,2\Hs,3\Hs\}$ (rounded), the fraction
+of 32 seeds that succeed. Of all successful seeds, half first fit within 300 steps and $2\%$ after step 5000.
+
+\paragraph{Calibration.} Settings were fixed on three functions (threshold, $\mathrm{EXACT}_{n/2}$ and parity on
+$n=4$, plus $\mathrm{EXACT}_3$ on $n=6$) before the main runs. Initialisation scale mattered most: $0.5$ was best,
+$1.0$ worse, $2.0$ never fit, and $0.1$--$0.25$ were worse at $H=\Hs$. At $H=\Hs$, no setting tried rescued
+training: learning rates $3\cdot10^{-4}$ to $3\cdot10^{-2}$, $2\cdot10^4$ steps, float64, or a four times wider
+model; the best rates were $6/16$ (parity, $n=4$), $6/16$ ($\mathrm{EXACT}_2$, $n=4$) and $8/16$
+($\mathrm{EXACT}_3$, $n=6$). With $H=2\Hs$ the same three $n=4$ functions fit in $16/16$ seeds.
+
+\section{Results}
+\subsection{Exact solutions at the minimal budget are rare}
+\begin{table}[t]
+\centering
+\begin{tabular}{llcccc}
+\toprule
+$n$ & functions & $H=\Hs$ & $1.5\Hs$ & $2\Hs$ & $3\Hs$\\
+\midrule
+4 & 15 (all) & 32.5\% & 44.2\% & 49.7\% & 76.9\%\\
+5 & 31 (all) & 21.8\% & 27.6\% & 30.5\% & 58.1\%\\
+6 & 63 (all) & 12.2\% & 18.1\% & 21.8\% & 45.4\%\\
+7 & 56 ($\Hs\in\{2,3\}$) & 6.8\% & 10.5\% & 20.5\% & 39.4\%\\
+\bottomrule
+\end{tabular}
+\caption{Fraction of seeds that fit every input exactly, pooled over functions (32 seeds per function and budget).}
+\label{tab:main}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\linewidth]{../fig_fit_rate.png}
+\caption{Exact-fit rate against the head budget relative to the proved minimum, with Wilson 95\% intervals.}
+\label{fig:fit}
+\end{figure}
+
+Table~\ref{tab:main} shows the main result. At the proved minimum, most seeds fail, and the failure rate grows
+with $n$. Tripling the number of heads helps but leaves $40$--$60\%$ of seeds failing for $n\ge5$. The minimal
+solutions exist (they are constructed in~\cite{HX26,VDRS26}); the optimiser does not find them.
+
+\subsection{Pruning does not recover the minimum}
+\begin{table}[t]
+\centering
+\begin{tabular}{lcccc}
+\toprule
+function & $\Hs$ & fit at $3\Hs$ & pruned to $\Hs$ & trained at $\Hs$\\
+\midrule
+threshold, $n=4$ / $6$ & 1 & 32 / 32 & 32 / 32 & 30 / 30\\
+parity, $n=4$ & 4 & 32 & 12 & 8\\
+$\mathrm{EXACT}_2$, $n=4$ & 2 & 31 & 3 & 11\\
+$\mathrm{EXACT}_3$, $n=6$ & 2 & 31 & 21 & 19\\
+parity, $n=6$ & 6 & 14 & 0 (best: 11 heads) & 0\\
+\bottomrule
+\end{tabular}
+\caption{Greedy pruning from $3\Hs$ heads (out of 32 seeds). ``Pruned to $\Hs$'' counts seeds whose pruning reached
+$\Hs$ heads with an exact fit; the last column is training at $H=\Hs$ from scratch.}
+\label{tab:prune}
+\end{table}
+
+A common practical recipe is to train a larger model and prune it. We train with $3\Hs$ heads (at least $\Hs+2$),
+then repeatedly remove the head whose removal leaves the largest margin $\min_x (2f(x)-1)(\langle w,r\rangle-\tau)$,
+fine-tune for 2000 steps, and stop when the function can no longer be fit exactly. Table~\ref{tab:prune} shows that
+pruning reaches the minimum about as often as training at $\Hs$ directly, sometimes less often; for 6-bit parity it
+stops at 11 to 17 heads although 6 suffice. With 300 fine-tuning steps the results were worse.
+
+\subsection{What makes a function hard}\label{sec:asym}
+The proved minimum is a weak guide to difficulty. On $n=6$, 6-bit parity ($\Hs=6$) fits in $16/32$ seeds at $3\Hs$,
+while $\mathrm{EXACT}_1$ ($\Hs=2$) fits in $5/32$; across the functions with $\Hs\ge2$ the Spearman correlation
+between $\Hs$ and the fit rate at $3\Hs$ is only $-0.24$.
+
+Inspecting the $n=6$ results suggested that functions are easy when their transitions are balanced around the
+middle weight. With transition points $t=k+\tfrac12$ for each $k$ with $g(k)\neq g(k+1)$, define
+\[
+\asym(f)=\Big|\sum_{t}\big(t-\tfrac n2\big)\Big| .
+\]
+For example, $\mathrm{EXACT}_{3}$ on six bits has transitions at $2.5$ and $3.5$ and $\asym=0$; $\mathrm{EXACT}_1$
+has transitions at $0.5$ and $1.5$ and $\asym=4$. On $n=6$, Spearman$(\asym,\text{fit at }3\Hs)$ is $-0.53$
+over functions with $\Hs\ge2$ and $-0.88$ within $\Hs=2$. (An earlier guess from $n=4$, that functions with
+$g(k)=g(n-k)$ are easy, failed on $n=6$.)
+
+Because the statistic was found after looking at the data, we wrote four predictions down before running $n=5$
+(all functions) and $n=7$ ($\Hs\in\{2,3\}$) with unchanged settings. All four held (Table~\ref{tab:prereg},
+Figure~\ref{fig:asym}). Outside the pre-registration, on the same $n=7$ data $\asym$ gives $\rho=-0.69$ over
+$\Hs\ge2$ against $+0.02$ for $\Hs$.
+
+\begin{table}[t]
+\centering
+\begin{tabular}{lcc}
+\toprule
+pre-registered prediction & threshold & result\\
+\midrule
+1. $n=5$, $\Hs\ge2$: Spearman$(\asym,\text{fit at }3\Hs)$ & $\le -0.3$ & $-0.44$\\
+2. $\Hs=2$ only, $n=5$ / $n=7$ & $\le -0.5$ & $-0.86$ / $-0.88$\\
+3. pooled fit at $\Hs$ below fit at $3\Hs$, $n=5$ / $n=7$ & & $21.8<58.1$ / $6.8<39.4$\\
+4. $n=5$: $\asym$ more predictive than $\Hs$ & & $-0.44$ vs.\ $-0.05$\\
+\bottomrule
+\end{tabular}
+\caption{Pre-registered test on fresh data. All four predictions held.}
+\label{tab:prereg}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{../fig_asym.png}
+\caption{Fit rate at $H=3\Hs$ against $\asym(f)$ for the $\Hs=2$ functions. Each point is one function
+($g(0)\dots g(n)$ shown); $n=6$ is the exploratory set, $n=5$ and $n=7$ are the pre-registered test.}
+\label{fig:asym}
+\end{figure}
+
+\subsection{Is the difficulty about sharp attention?}\label{sec:mech}
+A natural explanation is that off-centre transitions require sharp attention, i.e.\ large differences between
+attention logits, which gradient descent reaches slowly. We tested this with two further pre-registered tests on
+the 15 $\Hs=2$ functions at $n=6$, $H=3\Hs=6$, unchanged settings (Table~\ref{tab:mech}). Both were written down
+before the corresponding runs and scored by script.
+
+\emph{Test 2.} (A) For each fitted seed we measured the logit spread: the mean over inputs of the largest, over
+heads, difference between the maximal and minimal attention logit across the $n+1$ positions. We predicted
+Spearman$(\asym,\text{median spread})\ge 0.5$; it was $+0.54$. Fitted solutions of off-centre functions do use
+larger logit ranges (median spread $17$--$30$ for the three $\asym=0$ functions, $25$--$51$ for the four with
+$\asym\ge3$), but the association is moderate. (B) We squashed every logit $z$ to $L\tanh(z/L)$, $L\in\{0.5,1,2,4\}$,
+and predicted that off-centre functions would suffer most. The opposite happened. At $L=2$, 237 of 240 runs fit
+(15 functions $\times$ 16 seeds), against 211 of 480 without the cap; the $\asym\ge3$ functions went from $16/128$
+to $62/64$. Prediction B failed.
+
+The cap, however, changes the model. Because the query token is fixed, a logit of head $h$ has the form
+$a^h_{x_j}+b^h_j$: one term for the bit, one for the position. Under the original model the bit's effect on the
+logit is the same at every position; $L\tanh(\cdot/L)$ of an additive score is no longer additive, so the capped
+model can weight bits differently at different positions. Its exact fits are therefore not fits of the model
+for which $\Hs$ is proved.
+
+\emph{Test 3.} To ask whether the cap helps training of the original model, we trained for 5000 steps at $L=2$,
+released the cap over four 1000-step stages ($L=4,8,16,32$), finished with 1000 uncapped steps, and judged exact
+fit of the uncapped model, against a paired baseline of 10{,}000 uncapped steps from the same initialisations. We
+predicted at least a doubling for the $\asym\ge3$ functions at $H=6$ and a factor $1.5$ over all 15 functions at
+$H=\Hs=2$. Both failed: $19/128$ vs.\ $14/128$, and $66/480$ ($13.8\%$) vs.\ $64/480$ ($13.3\%$). Over all functions
+at $H=6$ the schedule did help, $244/480$ vs.\ $190/480$ (Wilson 95\% intervals $46$--$55\%$ and $35$--$44\%$), but
+the gain came from the functions with $\asym\in\{1,2\}$ ($81\to140$ fits; the $\asym=0$ functions went from $95$ to $85$), and this comparison was not pre-registered.
+
+Our reading is that off-centre solutions do sit at larger logit scales, but bounded logits alone do not make the
+original model easier to train: once attention scores may depend on bit and position jointly, almost every function
+becomes easy, and the benefit is lost when the scores must be additive again. This suggests that the difficulty is
+tied to the additive form of the attention scores, the same form the expressivity proofs exploit; we have not
+tested this further.
+
+\begin{table}[t]
+\centering
+\begin{tabular}{llcc}
+\toprule
+test & condition & $\asym\ge3$ & all 15\\
+\midrule
+2 & no cap, $H=6$ & $16/128$ & $211/480$\\
+2 & cap $L=2$ (larger model class), $H=6$ & $62/64$ & $237/240$\\
+3 & baseline, $H=6$ & $14/128$ & $190/480$\\
+3 & cap then release, judged uncapped, $H=6$ & $19/128$ & $244/480$\\
+3 & baseline, $H=\Hs=2$ & $1/128$ & $64/480$\\
+3 & cap then release, judged uncapped, $H=\Hs=2$ & $3/128$ & $66/480$\\
+\bottomrule
+\end{tabular}
+\caption{Exact fits (runs) for the $\Hs=2$ functions at $n=6$. Tests 2 and 3 use different seeds. Pre-registered
+predictions: 2A held ($\rho=+0.54$, threshold $0.5$); 2B, 3-C1 and 3-C2 failed.}
+\label{tab:mech}
+\end{table}
+
+\section{Related work}
+\paragraph{Head complexity.} Exact head counts for symmetric functions~\cite{HX26,VDRS26} and parity~\cite{RST26}
+are the ground truth used here. These works do not train models.
+\paragraph{Learning Boolean functions with transformers.} Transformers show a simplicity bias towards
+low-sensitivity functions~\cite{BPKB23} and sensitive functions such as parity sit in sharp minima~\cite{HR24};
+two-head attention provably learns sparse XOR in specific settings~\cite{HG25}. These works vary the function,
+not the head budget against an exact minimum.
+\paragraph{Head pruning and lottery tickets.} Many heads of trained translation and language models can be
+removed with little loss~\cite{MLN19,VTMST19}, and pruned subnetworks can match dense ones~\cite{FC19}. There the
+minimal head count is unknown; here it is known, and pruning does not reach it.
+\paragraph{Minimal width in teacher--student networks.} For two-layer networks, gradient descent fails at the
+minimal width and mild over-parameterisation helps~\cite{SS18}; recent work measures success against the
+over-parameterisation ratio and recovers the minimal teacher by clustering~\cite{MSGB23,SMvMGB26}. Our study is
+the attention-head analogue, with an exact ground truth from expressivity theory.
+
+\section{Limitations}
+The model is a single attention layer without MLPs or layer normalisation, the functions are symmetric, $n\le7$,
+and we used one optimiser (full-batch Adam) with settings chosen on a small calibration set. Exact fit on the full
+truth table is a strict criterion; it is the natural one when the question is whether the minimal circuit is found.
+For $n=7$ only $\Hs\in\{2,3\}$ were run. The statistic $\asym$ is descriptive; Section~\ref{sec:mech} rules out
+one explanation but does not establish another, and its tests cover only $n=6$, $\Hs=2$. The pre-registration
+file was kept locally during the work and was not timestamped by a third party; it is released with the code, with
+the scored results appended after each test, so the order of events rests on the author's record.
+
+\section{Conclusion}
+Exact expressivity results make it possible to measure how far training is from the architectural optimum. In the
+simplest setting where such results exist, standard training rarely finds the minimal number of attention heads,
+pruning does not recover it, and the difficulty of a function is set by the position of its transitions rather than
+by the minimal head count. Bounding attention logits makes the task easy only by changing the model. Head counts observed in trained models should therefore not be read as evidence of what
+the task requires.
+
+\paragraph{Reproducibility.} All code, per-seed results and the pre-registration file are at
+\url{https://github.com/leduyphuc1702/minimal-heads-trainability} (\texttt{hlib.py}, \texttt{main.py},
+\texttt{prune.py}, \texttt{explain.py}, \texttt{release.py}, \texttt{PREREG.md}). Seeds are fixed in the scripts;
+\texttt{verify\_paper.py}, \texttt{score\_explain.py} and \texttt{score\_release.py} recompute every statistic in
+the paper from the stored results.
+
+\paragraph{Use of AI tools.} This work was carried out with substantial help from AI tools: a coding agent for
+implementation, running experiments and drafting, and a chat assistant for literature search. The author is
+responsible for the content.
+
+\begin{thebibliography}{99}
+\bibitem{BPKB23} S.~Bhattamishra, A.~Patel, V.~Kanade, P.~Blunsom. Simplicity bias in transformers and their ability
+to learn sparse Boolean functions. ACL 2023. arXiv:2211.12316.
+\bibitem{FC19} J.~Frankle, M.~Carbin. The lottery ticket hypothesis: finding sparse, trainable neural networks.
+ICLR 2019. arXiv:1803.03635.
+\bibitem{HG25} Y.~Han, D.~Ghoshdastidar. Transformers provably learn sparse XOR with polylogarithmic parameters.
+arXiv:2502.07553, 2025.
+\bibitem{HR24} M.~Hahn, M.~Rofin. Why are sensitive functions hard for transformers? ACL 2024. arXiv:2402.09963.
+\bibitem{HX26} D.~Hsu, M.~Xu. Attention-based representations for multi-task computation. arXiv:2608.04243, 2026.
+\bibitem{MLN19} P.~Michel, O.~Levy, G.~Neubig. Are sixteen heads really better than one? NeurIPS 2019.
+arXiv:1905.10650.
+\bibitem{MSGB23} F.~Martinelli, B.~\c{S}im\c{s}ek, W.~Gerstner, J.~Brea. Expand-and-cluster: parameter recovery of
+neural networks. arXiv:2304.12794.
+\bibitem{RST26} R.~Rajaraman, R.~Sundaram, A.~Tesfaye. The head complexity of Boolean functions in single-layer
+attention. arXiv:2609.04046, 2026.
+\bibitem{SMvMGB26} K.~J.~Sandbrink, F.~Martinelli, A.~van Meegen, W.~Gerstner, J.~Brea. Teacher geometry shapes
+learnability in teacher-student networks. arXiv:2609.09595, 2026.
+\bibitem{SS18} I.~Safran, O.~Shamir. Spurious local minima are common in two-layer ReLU neural networks. ICML 2018.
+arXiv:1712.08968.
+\bibitem{VDRS26} K.~Viswanathan, P.~Dimitrov, S.~Rocca, S.~Sirikonda. Formally verified autoresearch for analyzing
+the expressivity of multi-head attention. arXiv:2610.25341, 2026.
+\bibitem{VTMST19} E.~Voita, D.~Talbot, F.~Moiseev, R.~Sennrich, I.~Titov. Analyzing multi-head self-attention:
+specialized heads do the heavy lifting, the rest can be pruned. ACL 2019. arXiv:1905.09418.
+\end{thebibliography}
+\end{document}
