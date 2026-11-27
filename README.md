@@ -1,6 +1,6 @@
 # Minimal is rare: does gradient descent find the provably minimal number of attention heads?
 
-Le Duy Phuc (independent researcher) · [paper (PDF)](paper/heads.pdf) · ORCID [0009-0007-5208-3097](https://orcid.org/0009-0007-5208-3097)
+Le Duy Phuc (independent researcher) · [paper (PDF)](paper/heads.pdf) · preprint DOI [10.5281/zenodo.24574803](https://doi.org/10.5281/zenodo.24574803) · ORCID [0009-0007-5208-3097](https://orcid.org/0009-0007-5208-3097)
 
 For a one-layer, attention-only softmax transformer the minimal number of heads $H^*(f)$ that computes a symmetric
 Boolean function $f$ is known exactly: it is the number of times $f$ changes value between consecutive Hamming
